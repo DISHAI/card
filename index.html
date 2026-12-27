@@ -10,8 +10,8 @@
 <body>
 <canvas id="c"></canvas>
 <script>
-const LAYERS = [[8,1],[7,.86],[6,.7],[5,.52],[4,.36]];
-const CW = 6, CH = 9;
+const LAYERS = [[6,1.1],[5,.92],[5,.72],[4,.52],[3,.34]];
+const CW = 5.5, CH = 8;
 const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
 
 // имя приходит из ссылки (?startapp=...), в браузере можно проверить через ?name=Маша
@@ -36,56 +36,128 @@ function resize(){
   depth = new Float32Array(cols*rows); shade = new Float32Array(cols*rows);
 }
 addEventListener('resize', resize); resize();
-c.onclick = () => start = performance.now();   // тап = расцвести заново
-
 const mix = (a,b,t) => a+(b-a)*t;
-const ease = t => t*t*(3-2*t);
+const clamp = t => Math.max(0, Math.min(1, t));
+const ease = t => { t = clamp(t); return t*t*(3-2*t); };
+
+// поворот пальцем, короткий тап = расцвести заново
+let drag = null, turn = 0, view = .82, moved = 0;
+c.style.touchAction = 'none';
+tg?.disableVerticalSwipes?.();
+c.onpointerdown = e => { drag = [e.clientX, e.clientY]; moved = 0; };
+c.onpointermove = e => {
+  if (!drag) return;
+  const dx = e.clientX-drag[0], dy = e.clientY-drag[1];
+  turn += dx*.01; view = Math.max(.35, Math.min(1.4, view+dy*.005));
+  moved += Math.abs(dx)+Math.abs(dy); drag = [e.clientX, e.clientY];
+};
+c.onpointerup = () => { if (moved < 8) start = performance.now(); drag = null; };
+c.onpointercancel = () => drag = null;
+
+// палитры: 0 лепестки, 1 золотая середина, 2 зелень
+const PAL = [[[60,0,28],[235,30,110],[255,232,240]],
+             [[90,50,0],[240,170,30],[255,245,170]],
+             [[0,30,14],[25,130,65],[165,235,150]]];
+const color = PAL.map(p => Array.from({length:32}, (_,i) => {
+  const t = i/31*2, k = t < 1 ? 0 : 1, f = t-k;
+  return `rgb(${p[k].map((x,j) => mix(x, p[k+1][j], f)|0)})`;
+}));
+const kind = [], ids = []; let id = 0;
+const sparks = Array.from({length:45}, () => [Math.random(), Math.random(), Math.random()]);
+let cosT, sinT, scale;
+
+function plot(x,y,z,light,type){
+  const col = (W/2 + x*scale)/CW | 0;
+  const row = (H*.43 - (y*cosT - z*sinT)*scale)/CH | 0;
+  if (col<0||row<0||col>=cols||row>=rows) return;
+  const n = row*cols+col, dz = y*sinT + z*cosT;
+  if (dz <= depth[n]) return;
+  depth[n] = dz; shade[n] = .02 + clamp(light)*.98; kind[n] = type; ids[n] = id;
+}
+
+// лепесток или лист: from = основание, phi = направление
+function petal(phi, len, tilt, curl, wide, y0, rad, type, base){
+  const cp = Math.cos(phi), sp = Math.sin(phi);
+  id++;
+  for (let i=0;i<=44;i++){
+    const u = i/44, ang = tilt + curl*u*u*u;
+    const out = rad + Math.sin(ang)*u*len, up = y0 + Math.cos(ang)*u*len;
+    const width = len*wide*Math.sin(Math.PI*(u*.84+.06))**.6;
+    for (let j=-20;j<=20;j++){
+      const v = j/20;
+      const side = v*width;
+      const wave = Math.sin(v*7 + phi*3)*.035*u*u;      // волнистый край
+      const x = out*cp - side*sp, z = out*sp + side*cp;
+      const y = up + v*v*width*.45 + wave;
+      const sun = .5 + .5*Math.cos(phi - 2.3 - v*.7);   // свет сбоку
+      let light = base*.5 + .5*u*u + .22*sun*Math.sin(ang) - .08*Math.abs(Math.sin(v*9))*u;
+      if (u > .88 || Math.abs(v) > .84) light += .27*u;  // светлая кромка
+      plot(x,y,z,light,type);
+    }
+  }
+}
 
 function frame(now){
   const t = (now-start)/1000;
-  const bloom = ease(Math.min(t/6,1));
-  const spin = t*.25, view = .95;
-  const scale = Math.min(W*.47, H*.36);
+  const spin = t*.18 + turn;
+  cosT = Math.cos(view); sinT = Math.sin(view);
+  scale = Math.min(W*.44, H*.3);
   depth.fill(-1e9); shade.fill(0);
 
-  LAYERS.forEach(([k,len], layer) => {
-    const tilt = mix(.06 + layer*.02, 1.4 - layer*.25, bloom);
-    const curl = mix(-.25, .45 - layer*.18, bloom);
-    for (let i=0;i<k;i++){
-      const phi = 2*Math.PI*i/k + layer*.47 + spin;
-      const cp = Math.cos(phi), sp = Math.sin(phi);
-      for (let a=0;a<=44;a++){
-        const u = a/44, ang = tilt + curl*u*u;
-        const r = u*len, out = Math.sin(ang)*r, up = Math.cos(ang)*r;
-        const width = len*.45*Math.sin(Math.PI*(u*.82+.04))**.75;
-        for (let b=-18;b<=18;b++){
-          const v = b/18, side = v*width;
-          const x = out*cp - side*sp, z = out*sp + side*cp;
-          const y = up + v*v*width*.35;
-          const sy = -(y*Math.cos(view) - z*Math.sin(view));
-          const dz = y*Math.sin(view) + z*Math.cos(view);
-          const col = (W/2 + x*scale)/CW | 0;
-          const row = (H*.55 + sy*scale)/CH | 0;
-          if (col<0||row<0||col>=cols||row>=rows) continue;
-          const n = row*cols+col;
-          if (dz <= depth[n]) continue;
-          depth[n] = dz;
-          const edge = Math.abs(v)>.82 || u>.93;
-          shade[n] = edge ? .75 + .25*u : .1 + .55*u;
-        }
-      }
+  // стебель и листья
+  for (let i=0;i<=120;i++){
+    const y = -i/120*2.4;
+    for (let j=0;j<20;j++){
+      const a = j/20*2*Math.PI;
+      plot(Math.cos(a)*.045, y, Math.sin(a)*.045, .35+.3*Math.cos(a-1), 2);
     }
+  }
+  const grow = ease(t/3);
+  [0, Math.PI].forEach((p,i) => petal(p+spin+.6, .85*grow+.01, 1.3, .5, .3, -1.35-i*.3, 0, 2, .2));
+  for (let i=0;i<5;i++) petal(i*1.2566+spin, .6, 1.75, .5, .13, -.08, 0, 2, .15);
+
+  // лепестки раскрываются слой за слоем, снаружи внутрь
+  LAYERS.forEach(([k,len], layer) => {
+    const open = ease((t - layer*.45)/4.5);
+    const breathe = Math.sin(t*1.4 - layer*.5)*.025*open;
+    const tilt = mix(.05 + layer*.02, 1.42 - layer*.2, open) + breathe;
+    const curl = mix(-.3, .65 - layer*.17, open);
+    for (let i=0;i<k;i++)
+      petal(2*Math.PI*i/k + layer*2.4 + spin, len, tilt, curl, .43, layer*.04, .03, 0, .08 + layer*.025);
   });
+
+  // тычинки
+  const core = ease((t-3)/3);
+  for (let i=0;i<70;i++){
+    const r = .17*Math.sqrt(i/70)*core, a = i*2.4 + spin;
+    const h = .3 + .06*Math.sin(t*3+i);
+    for (let d=0;d<4;d++)
+      if (core) plot(Math.cos(a)*r + d*.008, h*core+.08, Math.sin(a)*r, .5+.5*Math.sin(i+t*2), 1);
+  }
 
   g.fillStyle = '#000'; g.fillRect(0,0,W,H);
   g.font = `bold ${CH}px monospace`; g.textBaseline = 'top';
   for (let row=0;row<rows;row++) for (let col=0;col<cols;col++){
-    const s = shade[row*cols+col];
+    const n = row*cols+col, s = shade[n];
     if (!s) continue;
-    const white = Math.max(0,(s-.7)/.3);
-    g.fillStyle = `rgb(${mix(90+s*220,255,white)|0},${mix(s*50,225,white)|0},${mix(30+s*110,238,white)|0})`;
+    // тёмный промежуток там, где этот лепесток уходит под соседний
+    if ([col ? n-1 : n, col < cols-1 ? n+1 : n, n-cols, n+cols].some(m =>
+      shade[m] && ids[m] !== ids[n] && depth[m] > depth[n] + .025)) continue;
+    g.fillStyle = color[kind[n]][s*31|0];
     g.fillText(TEXT[col % TEXT.length], col*CW, row*CH);
   }
+
+  // искры
+  g.fillStyle = '#ffd6e6';
+  for (const [x,y,p] of sparks){
+    g.globalAlpha = Math.max(0, Math.sin(t*(1+p)+p*20))*ease((t-2)/3);
+    g.fillText('*', x*W, ((y - t*.015*(.5+p))%1+1)%1*H);
+  }
+  // подпись
+  g.globalAlpha = ease((t-5)/2);
+  g.font = '600 26px Georgia, serif'; g.textAlign = 'center';
+  g.fillText(NAME ? `для тебя, ${NAME}` : 'для тебя', W/2, H-70, W-32);
+  g.textAlign = 'start'; g.globalAlpha = 1;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
