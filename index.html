@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Для тебя</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}#cap{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 48px);padding:0 16px;
+text-align:center;color:#ffd6e6;font:600 24px Georgia,serif;pointer-events:none;opacity:0;overflow-wrap:anywhere}
+#cap b{display:block;font-size:40px;color:#fff}</style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="cap">для тебя<b></b></div>
 <script>
 const LAYERS = [[6,1.1],[5,.92],[5,.72],[4,.52],[3,.34]];
 const CW = 5.5, CH = 8;
@@ -16,7 +19,7 @@ const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
 
 // имя приходит из ссылки (?startapp=...), в браузере можно проверить через ?name=Маша
 function getName(){
-  const p = tg?.initDataUnsafe?.start_param;
+  const p = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam');
   if (p) try {
     const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
     return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
@@ -30,12 +33,15 @@ const c = document.getElementById('c'), g = c.getContext('2d');
 let W, H, cols, rows, depth, shade, start = performance.now();
 function resize(){
   const d = devicePixelRatio || 1;
-  W = innerWidth; H = innerHeight;
+  W = c.clientWidth || innerWidth; H = c.clientHeight || innerHeight;
   c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
   cols = Math.ceil(W/CW); rows = Math.ceil(H/CH);
   depth = new Float32Array(cols*rows); shade = new Float32Array(cols*rows);
 }
 addEventListener('resize', resize); resize();
+if (window.ResizeObserver) new ResizeObserver(resize).observe(c);
+const cap = document.getElementById('cap');
+cap.querySelector('b').textContent = NAME ? NAME + ' ❤️' : '❤️';
 const mix = (a,b,t) => a+(b-a)*t;
 const clamp = t => Math.max(0, Math.min(1, t));
 const ease = t => { t = clamp(t); return t*t*(3-2*t); };
@@ -153,11 +159,8 @@ function frame(now){
     g.globalAlpha = Math.max(0, Math.sin(t*(1+p)+p*20))*ease((t-2)/3);
     g.fillText('*', x*W, ((y - t*.015*(.5+p))%1+1)%1*H);
   }
-  // подпись
-  g.globalAlpha = ease((t-5)/2);
-  g.font = '600 26px Georgia, serif'; g.textAlign = 'center';
-  g.fillText(NAME ? `для тебя, ${NAME}❤️` : 'для тебя', W/2, H-70, W-32);
-  g.textAlign = 'start'; g.globalAlpha = 1;
+  g.globalAlpha = 1;
+  cap.style.opacity = ease((t-2)/2);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
