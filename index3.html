@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>Букет для тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#05020a;overflow:hidden;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+#cap{
+  position:fixed;left:0;right:0;
+  bottom:calc(env(safe-area-inset-bottom,0px) + 36px);
+  padding:0 20px;text-align:center;pointer-events:none;
+  opacity:0;overflow-wrap:anywhere;transform:translateY(18px);
+  transition:none;
+}
+#cap .t1{
+  display:block;font:500 15px/1.2 Georgia,serif;
+  letter-spacing:5px;color:#d4a0c0;text-transform:uppercase;opacity:.75;
+}
+#cap .t2{
+  display:block;margin-top:8px;font:700 42px/1.15 Georgia,serif;
+  background:linear-gradient(100deg,#ffe4b8 0%,#ff9ec8 28%,#d4a8ff 62%,#9ee8ff 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 6px 28px rgba(255,130,190,.4));
+}
+#cap .t3{
+  display:block;margin-top:12px;font:italic 400 14px Georgia,serif;
+  color:#a88bb8;opacity:.7;letter-spacing:.3px;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap">
+  <span class="t1">этот букет —</span>
+  <span class="t2"></span>
+  <span class="t3">✦ собранный из света и букв ✦</span>
+</div>
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+try{ tg?.setHeaderColor?.('#05020a'); tg?.setBackgroundColor?.('#05020a'); }catch(e){}
+tg?.disableVerticalSwipes?.();
+
+function getName(){
+  const q = new URLSearchParams(location.search);
+  const p = tg?.initDataUnsafe?.start_param || q.get('tgWebAppStartParam');
+  if(p) try{
+    const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+  }catch(e){}
+  return q.get('name') || '';
+}
+const NAME = getName().trim();
+const TEXT = [..."для♥тебя♥" + (NAME ? NAME + "♥" : "")];
+const cap = document.getElementById('cap');
+cap.querySelector('.t2').textContent = (NAME || 'тебя') + ' ❤️';
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+let W, H, dpr;
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2.5);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+const TAU = Math.PI * 2;
+const mix = (a,b,t) => a + (b - a) * t;
+const clamp = t => Math.max(0, Math.min(1, t));
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const easeOut = t => 1 - Math.pow(1 - clamp(t), 2.6);
+const back = t => { t = clamp(t) - 1; return 1 + t * t * (2.6 * t + 1.6); };
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+/* ── mesh parts ── */
+const parts = [];
+let letter = 0;
+function part(nu, nv, delay, dur, c0, c1, fn, opt = {}){
+  const faces = [];
+  for(let i = 0; i < nu; i++) for(let j = 0; j < nv; j++)
+    faces.push({
+      i, j,
+      ch: (i + j) % 2 ? '' : TEXT[letter++ % TEXT.length],
+      fly: [(Math.random() - .5) * 1.4, (Math.random() - .35) * 1.1, (Math.random() - .5)],
+      lag: Math.random() * .55
+    });
+  parts.push({ nu, nv, delay, dur, c0, c1, fn, faces, pts: [], ...opt });
+}
+
+/* ── realistic rose ── */
+function rose(pos, size, c0, c1, delay, spin = 0){
+  const n = norm([pos[0] * .4, 1.55, pos[2] * .25 + .12]);
+  const a = norm(cross(n, [0, 0, 1]));
+  const b = cross(a, n);
+  const R0 = size * 1.15;
+  const put = (lx, ly, lz) => [0,1,2].map(q => pos[q] + a[q]*lx + n[q]*ly + b[q]*lz);
+
+  // layers: count, radius factor, height, closed angle, open angle
+  const LAYERS = [
+    [4, .28, 1.28, 3.05, 2.88],
+    [5, .40, 1.18, 2.98, 2.72],
+    [6, .52, 1.06, 2.90, 2.52],
+    [6, .64, .94, 2.82, 2.28],
+    [7, .76, .82, 2.72, 2.00],
+    [7, .88, .70, 2.60, 1.72]
+  ];
+  LAYERS.forEach(([count, R, tall, shut, opened], L) => {
+    for(let k = 0; k < count; k++){
+      const phi = TAU * k / count + L * 2.15 + spin;
+      part(8, 8, delay + (5 - L) * .16, 2.9, c0, c1, (u, v, t, o) => {
+        const s = v * 2 - 1;
+        const top = u * (1 - .12 * s * s * u);
+        const A = top * mix(shut, opened, o) + Math.sin(t * 1.15 + delay + phi) * .012;
+        const az = phi + s * (Math.PI / count) * 1.35 * Math.pow(Math.sin(Math.PI * (.15 + u * .6)), .42) + u * .28;
+        const lip = Math.max(0, u - .78) ** 2 * (L + 1) * o * .7;
+        const rad = R0 * R * mix(.68, 1, o);
+        const r = (Math.sin(A) * .78 + lip + s * .02) * rad;
+        const y = ((1 - Math.cos(A)) * 1.05 * tall - lip * .3) * rad - size * .58;
+        return put(r * Math.cos(az), y, r * Math.sin(az));
+      }, { shadeU: true, rim: true });
+    }
+  });
+
+  // sepals
+  for(let k = 0; k < 5; k++){
+    const phi = TAU * k / 5 + .35 + spin;
+    part(7, 3, delay - .25, 1.5, [8, 52, 28], [95, 175, 95], (u, v, t, o) => {
+      const r = R0 * (.05 + .58 * Math.sin(u * 1.85)) * o;
+      const az = phi + (v - .5) * .85 * (1 - u);
+      return put(r * Math.cos(az), -size * .68 + u * u * R0 * .68 * o, r * Math.sin(az));
+    }, { noText: true });
+  }
+}
+
+/* ── stem ── */
+function stem(from, to, delay, thick = .024){
+  part(16, 6, delay, 1.5, [10, 48, 28], [78, 155, 88], (u, v, t, o) => {
+    const s = u * o;
+    const az = v * TAU;
+    const bend = Math.sin(s * Math.PI) * .04;
+    return [
+      mix(from[0], to[0], s * s * .35 + s * .65) + Math.cos(az) * thick + bend,
+      mix(from[1], to[1], s),
+      mix(from[2], to[2], s) + Math.sin(az) * thick
+    ];
+  });
+}
+
+/* ── leaf ── */
+function leaf(base, dir, len, delay){
+  const d = norm(dir);
+  const side = norm(cross(d, [0, 0, 1]));
+  part(10, 8, delay, 1.7, [8, 58, 32], [110, 195, 108], (u, v, t, o) => {
+    const w = Math.sin(Math.PI * Math.min(1, u * .9 + .05)) * len * .26 * (v - .5) * 2;
+    const L = u * len * o;
+    const sway = Math.sin(t * 1.05 + delay * 2.8) * .035 * u * u;
+    return [
+      base[0] + d[0] * L + side[0] * w * o + sway,
+      base[1] + d[1] * L + side[1] * w * o - u * u * .2,
+      base[2] + d[2] * L + Math.abs(v - .5) * .14 * o
+    ];
+  }, { shadeU: true });
+}
+
+/* ── gypsophila sprig ── */
+function sprig(pos, delay){
+  stem([0, -1.05, 0], pos, delay - .9, .012);
+  for(let k = 0; k < 9; k++){
+    const p = pos.map((x, i) => x + (Math.random() - .5) * (i === 1 ? .12 : .28));
+    part(2, 7, delay + k * .08, 1.0, [210, 195, 235], [255, 252, 255], (u, v, t, o) => {
+      const r = u * .048 * back(o);
+      const az = v * TAU;
+      return [p[0] + Math.cos(az) * r, p[1] + Math.sin(az) * r * .9, p[2] + (1 - u) * .025];
+    });
+  }
+}
+
+/* ── composition ── */
+const TIE = -1.02;
+const ROSES = [
+  [[ .00, 1.05, -.08], .52, [105,  8, 48], [255, 145, 185], 1.9, 0],
+  [[-.58, .72,  .10], .47, [128, 38, 22], [255, 190, 140], 2.35, .7],
+  [[ .60, .70,  .06], .47, [ 48, 22, 118],[192, 165, 255], 2.75, 1.4],
+  [[-.28, .32,  .48], .48, [130,  6, 62], [255, 120, 170], 3.15, 2.1],
+  [[ .36, .26,  .44], .44, [140, 60, 90], [255, 220, 228], 3.55, 2.8],
+  [[-.08, .55, -.32], .40, [ 90, 20, 80], [240, 160, 210], 3.0,  .4]
+];
+ROSES.forEach(([p, size, c0, c1, d, spin], i) => {
+  const mid = [(i - 2.5) * .03, TIE, 0];
+  stem([(i - 2.5) * .1, -1.75, (i % 2) * .06], mid, 0, .022);
+  stem(mid, p, .55 + i * .08, .02);
+  rose(p, size, c0, c1, d, spin);
+});
+
+[[[-.82, 1.15, -.18], 3.8], [[.78, 1.18, -.15], 4.0],
+ [[.05, 1.52, -.22], 4.2], [[-.95, .38, .08], 4.4],
+ [[.98, .34, .06], 4.6], [[-.45, 1.35, .15], 4.1],
+ [[.48, 1.38, .12], 4.3]].forEach(([p, d]) => sprig(p, d));
+
+[[[-.22, -.05, -.08], [-1.05, .6, .08], 1.05],
+ [[ .24, -.08, -.06], [ 1.0, .55, .1], .98],
+ [[-.18,  .28, -.28], [-.75, 1.05, -.15], .88],
+ [[ .18,  .25, -.26], [ .7, 1.0, -.12], .88],
+ [[-.35, -.4,  .1],  [-.9, .2, .25], .7],
+ [[ .32, -.38, .08], [ .85, .25, .2], .72]
+].forEach(([b, d, l], i) => leaf(b, d, l, 1.05 + i * .18));
+
+/* ── wrapping paper ── */
+part(12, 40, 1.4, 1.9, [98, 55, 118], [248, 210, 235], (u, v, t, o) => {
+  const az = Math.PI / 2 + Math.PI + (v - .5) * TAU * o;
+  const front = Math.sin(az);
+  const top = .1 - .45 * front + Math.abs(Math.sin(v * Math.PI * 8)) * .12;
+  const r = mix(.15, .9 + Math.sin(v * TAU * 8) * .03, Math.pow(u, .78));
+  return [Math.cos(az) * r, mix(-1.28, top, u), Math.sin(az) * r * .58];
+}, { shadeU: true, noText: true, rim: true });
+
+/* ── ribbon bow ── */
+const RC1 = [118, 12, 62], RC2 = [255, 135, 190];
+part(3, 36, 4.5, 1.0, RC1, RC2, (u, v, t, o) => {
+  const az = v * TAU;
+  return [Math.cos(az) * .26, TIE + (u - .5) * .14, Math.sin(az) * .175];
+});
+for(const s of [-1, 1]){
+  part(4, 24, 4.9, 1.2, RC1, RC2, (u, v, t, o) => {
+    const az = v * TAU, k = back(o), r = (1 - Math.cos(az)) / 2;
+    return [s * r * .46 * k, TIE + Math.sin(az) * .16 * k * r + r * .04 + (u - .5) * .1, .22 + r * .13 + u * .025];
+  });
+  part(14, 4, 5.2, 1.3, RC1, RC2, (u, v, t, o) => {
+    const L = u * o;
+    return [
+      s * (.035 + L * .36) + (v - .5) * .12 + Math.sin(t * 1.8 + u * 3.5 + s) * .022 * u,
+      TIE - L * .62 + (u > .88 ? Math.abs(v - .5) * .09 : 0),
+      .22 + Math.sin(u * 2.8) * .1
+    ];
+  });
+}
+
+/* ── interaction ── */
+let drag = null, turn = 0, pitch = .22, moved = 0, start = performance.now();
+c.style.touchAction = 'none';
+c.onpointerdown = e => { drag = [e.clientX, e.clientY]; moved = 0; c.setPointerCapture?.(e.pointerId); };
+c.onpointermove = e => {
+  if(!drag) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+  turn += dx * .0075;
+  pitch = Math.max(-.12, Math.min(.78, pitch + dy * .0038));
+  moved += Math.abs(dx) + Math.abs(dy);
+  drag = [e.clientX, e.clientY];
+};
+c.onpointerup = () => {
+  if(moved < 7){ start = performance.now(); tg?.HapticFeedback?.impactOccurred?.('light'); }
+  drag = null;
+};
+c.onpointercancel = () => drag = null;
+
+/* ── particles ── */
+const sparks = Array.from({ length: 85 }, (_, i) => ({
+  x: Math.random(), y: Math.random(),
+  p: Math.random() * TAU, s: .35 + Math.random() * .9,
+  petal: i < 22, life: .6 + Math.random() * .5
+}));
+
+function frame(now){
+  const t = (now - start) / 1000;
+  const bg = g.createRadialGradient(W * .5, H * .38, 0, W * .5, H * .4, Math.max(W, H) * .78);
+  bg.addColorStop(0, '#2e0f3c');
+  bg.addColorStop(.4, '#16061e');
+  bg.addColorStop(1, '#05020a');
+  g.globalAlpha = 1;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // soft ambient glows
+  for(const [fx, fy, rad, col, a0] of [
+    [.32, .3, .42, '255,110,175', .09],
+    [.72, .34, .38, '140,100,255', .07],
+    [.5, .72, .5, '255,160,100', .05]
+  ]){
+    const pulse = .55 + .45 * Math.sin(t * .32 + fx * 7);
+    const rg = g.createRadialGradient(W * fx, H * fy, 0, W * fx, H * fy, Math.max(W, H) * rad);
+    rg.addColorStop(0, `rgba(${col},${a0 * pulse})`);
+    rg.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, W, H);
+  }
+
+  const yaw = turn + Math.sin(t * .38) * .26 + (1 - ease(t / 5.5)) * -1.35;
+  const cy_ = Math.cos(yaw), sy_ = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const zoom = mix(.78, 1.02, ease(t / 4.8));
+  const S = Math.min(W * .44, H * .24) * zoom;
+  const cx = W / 2, cy = H * .4;
+
+  const list = [];
+  for(const P of parts){
+    if(t < P.delay) continue;
+    const o = ease((t - P.delay) / P.dur);
+    const pts = P.pts;
+    for(let i = 0; i <= P.nu; i++) for(let j = 0; j <= P.nv; j++){
+      const [x, y, z] = P.fn(i / P.nu, j / P.nv, t, o);
+      const X = x * cy_ + z * sy_;
+      const Z = z * cy_ - x * sy_;
+      const Y = y * cp - Z * sp;
+      const D = y * sp + Z * cp;
+      const k = S * 4.6 / (4.6 - D);
+      pts[i * (P.nv + 1) + j] = [cx + X * k, cy - Y * k, D, X, Y];
+    }
+    for(const f of P.faces){
+      const n = f.i * (P.nv + 1) + f.j;
+      const q = [pts[n], pts[n + 1], pts[n + P.nv + 2], pts[n + P.nv + 1]];
+      if(!q[0] || !q[2]) continue;
+      list.push({ P, f, q, d: (q[0][2] + q[1][2] + q[2][2] + q[3][2]) * .25 });
+    }
+  }
+  list.sort((a, b) => a.d - b.d);
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.font = `bold ${Math.max(5.5, S * .04)}px monospace`;
+
+  for(const { P, f, q, d } of list){
+    const e = ease((t - P.delay - f.lag) / 1.15);
+    const ax = q[2][3] - q[0][3], ay = q[2][4] - q[0][4], az = q[2][2] - q[0][2];
+    const bx = q[3][3] - q[1][3], by = q[3][4] - q[1][4], bz = q[3][2] - q[1][2];
+    const N = norm([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
+    const lit = Math.abs(-N[0] * .4 + N[1] * .58 + N[2] * .68);
+    const u = P.shadeU ? f.i / P.nu : .5;
+    let l = clamp(.06 + lit * .52 + u * u * .46 + d * .08);
+    const edge = !P.rim ? 0 : f.i === P.nu - 1 ? .2 : (f.j === 0 || f.j === P.nv - 1) ? .08 : 0;
+    l = clamp(l + edge);
+    const col = P.c0.map((x, k) => mix(x, P.c1[k], l) | 0);
+    const x = (q[0][0] + q[2][0]) * .5, y = (q[0][1] + q[2][1]) * .5;
+
+    if(e > .55){
+      g.globalAlpha = Math.min(1, (e - .55) * 2.8);
+      g.fillStyle = g.strokeStyle = `rgb(${col})`;
+      g.beginPath();
+      g.moveTo(q[0][0], q[0][1]);
+      for(let k = 1; k < 4; k++) g.lineTo(q[k][0], q[k][1]);
+      g.closePath();
+      g.fill();
+      g.lineWidth = .65;
+      g.stroke();
+    }
+    if(f.ch && (!P.noText || e < 1)){
+      g.globalAlpha = Math.min(1, e * 2.1) * mix(1, .55, e);
+      const bright = col.map(v => mix(v, 255, .32) | 0);
+      g.fillStyle = `rgb(${bright})`;
+      g.fillText(f.ch, x + f.fly[0] * W * (1 - e), y + f.fly[1] * H * (1 - e));
+    }
+  }
+
+  /* particles */
+  g.globalCompositeOperation = 'lighter';
+  for(const s of sparks){
+    const fall = s.petal ? 1 : -.6;
+    const y = (((s.y + fall * t * .022 * s.s * s.life) % 1) + 1) % 1 * H;
+    const x = s.x * W + Math.sin(t * .65 + s.p) * 26 * s.s;
+    const a = ease((t - (s.petal ? 5.2 : .8)) / 2.2) * (.3 + .35 * Math.sin(t * 1.8 * s.s + s.p));
+    if(a < .01) continue;
+    g.globalAlpha = a;
+    if(s.petal){
+      g.fillStyle = '#ff9ec8';
+      g.beginPath();
+      g.ellipse(x, y, 5.5 * s.s, 2.8 * s.s, t * s.s * .8 + s.p, 0, TAU);
+      g.fill();
+    } else {
+      g.fillStyle = '#ffc8e0';
+      g.beginPath();
+      g.arc(x, y, 1.4 * s.s, 0, TAU);
+      g.fill();
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = 1;
+
+  // soft vignette
+  const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .25, W / 2, H / 2, Math.max(W, H) * .72);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(5,2,10,.5)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, W, H);
+
+  const k = easeOut((t - 5.2) / 1.7);
+  cap.style.opacity = k;
+  cap.style.transform = `translateY(${(1 - k) * 20}px)`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
