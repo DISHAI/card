@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Букет для тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#07030c;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#cap{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 40px);
+padding:0 18px;text-align:center;pointer-events:none;opacity:0;overflow-wrap:anywhere}
+#cap .t1{display:block;font:600 20px Georgia,serif;letter-spacing:6px;color:#e9b8d2;
+text-transform:uppercase;opacity:.85}
+#cap .t2{display:block;margin-top:6px;font:700 44px Georgia,serif;
+background:linear-gradient(92deg,#ffd9a8,#ff9ed2 35%,#c8a6ff 70%,#9ee7ff);
+-webkit-background-clip:text;background-clip:text;color:transparent;
+filter:drop-shadow(0 4px 22px rgba(255,140,200,.35))}
+#cap .t3{display:block;margin-top:10px;font:italic 400 15px Georgia,serif;color:#b493c9;opacity:.8}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap"><span class="t1">этот букет —</span><span class="t2"></span><span class="t3">✦ собранный из света и букв ✦</span></div>
+<script>
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+try{ tg?.setHeaderColor?.('#07030c'); tg?.setBackgroundColor?.('#07030c'); }catch(e){}
+tg?.disableVerticalSwipes?.();
+
+function getName(){
+  const q = new URLSearchParams(location.search);
+  const p = tg?.initDataUnsafe?.start_param || q.get('tgWebAppStartParam');
+  if (p) try {
+    const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+  } catch (e) {}
+  return q.get('name') || '';
+}
+const NAME = getName().trim();
+const TEXT = [..."для♥тебя♥" + (NAME ? NAME + "♥" : "")];
+const cap = document.getElementById('cap');
+cap.querySelector('.t2').textContent = (NAME || 'тебя') + ' ❤️';
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+let W, H;
+function resize(){
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize', resize); resize();
+
+const TAU = Math.PI*2;
+const mix = (a,b,t)=>a+(b-a)*t;
+const clamp = t=>Math.max(0,Math.min(1,t));
+const ease = t=>{ t=clamp(t); return t*t*(3-2*t); };
+const back = t=>{ t=clamp(t)-1; return 1+t*t*(2.4*t+1.4); };
+const norm = v=>{ const l=Math.hypot(...v)||1; return v.map(x=>x/l); };
+const cross = (a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+/* ── деталь = сетка точек, которую каждый кадр строит функция fn(u,v,t) ── */
+const parts = [];
+let letter = 0;
+function part(nu,nv,delay,dur,c0,c1,fn,opt={}){
+  const faces = [];
+  for(let i=0;i<nu;i++) for(let j=0;j<nv;j++)
+    faces.push({ i, j, ch: (i+j)%2 ? '' : TEXT[letter++ % TEXT.length],
+      fly: [Math.random()-.5, Math.random()-.3, Math.random()-.5], lag: Math.random()*.5 });
+  parts.push({nu,nv,delay,dur,c0,c1,fn,faces,pts:[],...opt});
+}
+
+/* ── бутон розы: глубокая чаша из плотно обёрнутых лепестков ── */
+function rose(pos, size, c0, c1, delay){
+  const n = norm([pos[0]*.55, 1.5, pos[2]*.3+.18]);   // смотрят вверх, видны сбоку
+  const a = norm(cross(n,[0,0,1])), b = cross(a,n);
+  const R0 = size*1.12;
+  const put = (lx,ly,lz)=>[0,1,2].map(q => pos[q] + a[q]*lx + n[q]*ly + b[q]*lz);
+  //            лепестков, радиус, высота, закрыт, раскрыт
+  const LAYERS = [[3,.34,1.22,2.95,2.82],[3,.46,1.10,2.9,2.66],[4,.57,.98,2.86,2.48],
+                  [5,.68,.88,2.8,2.28],[5,.78,.78,2.72,2.02]];
+  LAYERS.forEach(([count,R,tall,shut,opened],L)=>{
+    for(let k=0;k<count;k++){
+      const phi = TAU*k/count + L*2.4;
+      part(7,7,delay+(4-L)*.18,2.8,c0,c1,(u,v,t,o)=>{
+        const s = v*2-1;
+        const top = u*(1 - .14*s*s*u);               // округлый край лепестка
+        const A = top*mix(shut,opened,o) + Math.sin(t*1.2+delay)*.015;
+        const az = phi + s*(Math.PI/count)*1.3*Math.sin(Math.PI*(.18+u*.56))**.4 + u*.35;
+        const lip = Math.max(0,u-.8)**2 * L * o * .9;  // чуть отогнутая кромка
+        const rad = R0*R*mix(.7,1,o);
+        const r = (Math.sin(A)*.76 + lip + s*.025)*rad;   // нахлёст соседей
+        return put(r*Math.cos(az), ((1-Math.cos(A))*1.02*tall - lip*.35)*rad - size*.62, r*Math.sin(az));
+      }, {shadeU:true, rim:true});
+    }
+  });
+  for(let k=0;k<5;k++){                                  // чашелистики
+    const phi = TAU*k/5 + .4;
+    part(6,2,delay-.3,1.4,[10,60,34],[108,186,104],(u,v,t,o)=>{
+      const r = R0*(.06 + .56*Math.sin(u*1.9))*o;
+      const az = phi + (v-.5)*.8*(1-u);
+      return put(r*Math.cos(az), -size*.7 + u*u*R0*.62*o, r*Math.sin(az));
+    }, {noText:true});
+  }
+}
+
+/* ── изогнутая трубка (стебли), растёт снизу ── */
+function stem(from, to, delay){
+  part(14,5,delay,1.4,[14,62,36],[92,170,96],(u,v,t,o)=>{
+    const s = u*o, az = v*TAU;
+    return [ mix(from[0],to[0],s*s*.4+s*.6) + Math.cos(az)*.022,
+             mix(from[1],to[1],s),
+             mix(from[2],to[2],s) + Math.sin(az)*.022 ];
+  });
+}
+/* ── лист ── */
+function leaf(base, dir, len, delay){
+  const d = norm(dir), side = norm(cross(d,[0,0,1]));
+  part(8,6,delay,1.6,[12,70,42],[120,204,118],(u,v,t,o)=>{
+    const w = Math.sin(Math.PI*Math.min(1,u*.92+.04))*len*.24*(v-.5)*2;
+    const L = u*len*o, sway = Math.sin(t*1.1+delay*3)*.04*u*u;
+    return [ base[0]+d[0]*L+side[0]*w*o+sway,
+             base[1]+d[1]*L+side[1]*w*o - u*u*.18,
+             base[2]+d[2]*L+Math.abs(v-.5)*.16*o ];
+  }, {shadeU:true});
+}
+/* ── веточка гипсофилы ── */
+function sprig(pos, delay){
+  stem([0,-1,0], pos, delay-1);
+  for(let k=0;k<7;k++){
+    const p = pos.map(x=>x+(Math.random()-.5)*.3);
+    part(2,6,delay+k*.1,.9,[205,185,235],[255,252,255],(u,v,t,o)=>{
+      const r = u*.052*back(o), az = v*TAU;
+      return [p[0]+Math.cos(az)*r, p[1]+Math.sin(az)*r, p[2]+(1-u)*.03];
+    });
+  }
+}
+
+/* ── композиция ── */
+const TIE = -.95;
+const ROSES = [
+  [[ .00, .98,-.12], .50, [112,10,52],[255,150,190], 2.0],
+  [[-.56, .66, .06], .46, [134,44,28],[255,196,150], 2.4],
+  [[ .57, .64, .04], .46, [52,28,128],[196,172,255], 2.8],
+  [[-.22, .26, .44], .47, [138,8,70], [255,128,178], 3.2],
+  [[ .34, .20, .40], .43, [150,70,100],[255,226,232], 3.6]
+];
+ROSES.forEach(([p,size,c0,c1,d],i)=>{
+  stem([(i-2)*.09,-1.68,(i%2)*.08], [(i-2)*.025,TIE,0], 0);
+  stem([(i-2)*.025,TIE,0], p, .6+i*.1);
+  rose(p,size,c0,c1,d);
+});
+[[[-.78,1.08,-.2],3.9],[[.74,1.12,-.2],4.1],[[.08,1.45,-.25],4.3],
+ [[-.92,.34,.05],4.5],[[.94,.30,.05],4.7]].forEach(([p,d])=>sprig(p,d));
+[[[-.2,-.1,-.1],[-1,.55,.1],1.0],[[.2,-.1,-.1],[1,.5,.1],.95],
+ [[-.15,.3,-.3],[-.7,1,-.2],.85],[[.15,.3,-.3],[.65,1,-.2],.85]]
+ .forEach(([b,d,l],i)=>leaf(b,d,l,1.0+i*.2));
+
+/* ── упаковочная бумага: сворачивается вокруг букета ── */
+part(10,34,1.5,1.8,[112,66,134],[246,214,238],(u,v,t,o)=>{
+  const az = Math.PI/2 + Math.PI + (v-.5)*TAU*o;
+  const front = Math.sin(az);
+  const top = .12 - .42*front + Math.abs(Math.sin(v*Math.PI*7))*.13;
+  const r = mix(.17, .86 + Math.sin(v*TAU*7)*.035, u**.8);
+  return [Math.cos(az)*r, mix(-1.2,top,u), Math.sin(az)*r*.62];
+}, {shadeU:true, noText:true, rim:true});
+
+/* ── бант ── */
+const C1=[132,16,70], C2=[255,142,196];
+part(2,32,4.6,.9,C1,C2,(u,v,t,o)=>{
+  const az=v*TAU;
+  return [Math.cos(az)*.245, TIE+(u-.5)*.13, Math.sin(az)*.17];
+});
+for(const s of [-1,1]){
+  part(3,20,5.0,1.1,C1,C2,(u,v,t,o)=>{            // петля
+    const az=v*TAU, k=back(o), r=(1-Math.cos(az))/2;
+    return [s*r*.42*k, TIE+Math.sin(az)*.15*k*r + r*.05 + (u-.5)*.09, .2+r*.12+u*.03];
+  });
+  part(12,3,5.3,1.2,C1,C2,(u,v,t,o)=>{            // хвостик
+    const L=u*o;
+    return [s*(.04+L*.34)+(v-.5)*.11+Math.sin(t*2+u*4+s)*.025*u,
+            TIE-L*.6+(u>.9?Math.abs(v-.5)*.08:0), .21+Math.sin(u*3)*.09];
+  });
+}
+
+/* ── жесты ── */
+let drag=null, turn=0, pitch=.2, moved=0, start=performance.now();
+c.style.touchAction='none';
+c.onpointerdown = e=>{ drag=[e.clientX,e.clientY]; moved=0; };
+c.onpointermove = e=>{
+  if(!drag) return;
+  const dx=e.clientX-drag[0], dy=e.clientY-drag[1];
+  turn += dx*.008; pitch = Math.max(-.15,Math.min(.8,pitch+dy*.004));
+  moved += Math.abs(dx)+Math.abs(dy); drag=[e.clientX,e.clientY];
+};
+c.onpointerup = ()=>{
+  if(moved<8){ start=performance.now(); tg?.HapticFeedback?.impactOccurred?.('light'); }
+  drag=null;
+};
+c.onpointercancel = ()=> drag=null;
+
+const sparks = Array.from({length:60},(_,i)=>({x:Math.random(),y:Math.random(),
+  p:Math.random()*TAU,s:.4+Math.random(),petal:i<16}));
+
+function frame(now){
+  const t=(now-start)/1000;
+  const bg=g.createRadialGradient(W/2,H*.4,0,W/2,H*.4,Math.max(W,H)*.75);
+  bg.addColorStop(0,'#321340'); bg.addColorStop(.45,'#180824'); bg.addColorStop(1,'#07030c');
+  g.globalAlpha=1; g.fillStyle=bg; g.fillRect(0,0,W,H);
+
+  const yaw = turn + Math.sin(t*.4)*.28 + (1-ease(t/6))*-1.4;
+  const cy_=Math.cos(yaw), sy_=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+  const zoom = mix(.82,1,ease(t/5));
+  const S = Math.min(W*.43, H*.235)*zoom, cx=W/2, cy=H*.42;
+
+  const list=[];
+  for(const P of parts){
+    if(t<P.delay) continue;
+    const o = ease((t-P.delay)/P.dur);
+    for(let i=0;i<=P.nu;i++) for(let j=0;j<=P.nv;j++){
+      const [x,y,z]=P.fn(i/P.nu, j/P.nv, t, o);
+      const X=x*cy_+z*sy_, Z=z*cy_-x*sy_, Y=y*cp-Z*sp, D=y*sp+Z*cp;
+      const k=S*4.5/(4.5-D);
+      P.pts[i*(P.nv+1)+j]=[cx+X*k, cy-Y*k, D, X, Y];
+    }
+    for(const f of P.faces){
+      const n=f.i*(P.nv+1)+f.j;
+      const q=[P.pts[n],P.pts[n+1],P.pts[n+P.nv+2],P.pts[n+P.nv+1]];
+      list.push({P,f,q,d:(q[0][2]+q[1][2]+q[2][2]+q[3][2])/4});
+    }
+  }
+  list.sort((a,b)=>a.d-b.d);
+
+  g.textAlign='center'; g.textBaseline='middle'; g.lineJoin='round';
+  g.font = `bold ${Math.max(6,S*.043)}px monospace`;
+  for(const {P,f,q,d} of list){
+    const e = ease((t-P.delay-f.lag)/1.1);        // буквы слетаются
+    // свет по нормали грани
+    const ax=q[2][3]-q[0][3], ay=q[2][4]-q[0][4], az=q[2][2]-q[0][2];
+    const bx=q[3][3]-q[1][3], by=q[3][4]-q[1][4], bz=q[3][2]-q[1][2];
+    const N=norm([ay*bz-az*by, az*bx-ax*bz, ax*by-ay*bx]);
+    const lit=Math.abs(-N[0]*.45+N[1]*.55+N[2]*.7);
+    const u=P.shadeU ? f.i/P.nu : .5;
+    const l=clamp(.08 + lit*.5 + u*u*.48 + d*.09);
+    const edge=!P.rim ? 0 : f.i===P.nu-1 ? .22 : (f.j===0||f.j===P.nv-1) ? .09 : 0;
+    const col=P.c0.map((x,k)=>mix(x,P.c1[k],clamp(l+edge))|0);
+    const x=(q[0][0]+q[2][0])/2, y=(q[0][1]+q[2][1])/2;
+    if(e>.6){
+      g.globalAlpha=(e-.6)*2.5;
+      g.fillStyle=g.strokeStyle=`rgb(${col})`;
+      g.beginPath(); g.moveTo(q[0][0],q[0][1]);
+      for(let k=1;k<4;k++) g.lineTo(q[k][0],q[k][1]);
+      g.closePath(); g.fill(); g.lineWidth=.7; g.stroke();
+    }
+    if(f.ch && !P.noText || e<1 && f.ch){
+      g.globalAlpha=Math.min(1,e*2)*mix(1,.6,e);
+      g.fillStyle=`rgb(${col.map(v=>mix(v,255,.28)|0)})`;
+      g.fillText(f.ch, x+f.fly[0]*W*(1-e), y+f.fly[1]*H*(1-e));
+    }
+  }
+
+  /* искры и падающие лепестки */
+  g.globalCompositeOperation='lighter';
+  for(const s of sparks){
+    const fall=s.petal ? 1 : -1;
+    const y=(((s.y + fall*t*.025*s.s)%1)+1)%1*H;
+    const x=s.x*W + Math.sin(t*.7+s.p)*22*s.s;
+    g.globalAlpha=ease((t-(s.petal?5.5:1))/2)*(.35+.3*Math.sin(t*2*s.s+s.p));
+    g.fillStyle='#ff9ecb';
+    g.beginPath();
+    if(s.petal) g.ellipse(x,y,6*s.s,3.2*s.s,t*s.s+s.p,0,TAU);
+    else g.arc(x,y,1.6*s.s,0,TAU);
+    g.fill();
+  }
+  g.globalCompositeOperation='source-over'; g.globalAlpha=1;
+
+  const k=ease((t-5.4)/1.6);
+  cap.style.opacity=k;
+  cap.style.transform=`translateY(${(1-k)*24}px)`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
