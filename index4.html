@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>С наступающим!</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#020617;overflow:hidden}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#cap{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 32px);padding:0 16px;text-align:center;
+color:#ffe9b0;font:600 24px Georgia,serif;text-shadow:0 0 12px #000;pointer-events:none;opacity:0;overflow-wrap:anywhere}
+#cap b{display:block;font-size:36px;color:#fff}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap">С наступающим<br>2027 годом!<b></b></div>
+<script>
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand(); tg?.disableVerticalSwipes?.();
+const query = new URLSearchParams(location.search);
+function getName(){
+  const p = tg?.initDataUnsafe?.start_param || query.get('tgWebAppStartParam');
+  if (p) try {
+    const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+  } catch (e) {}
+  return query.get('name') || '';
+}
+const NAME = getName().trim();
+const TEXT = "с*новым*годом*" + (NAME ? NAME + "*" : "");
+const c = document.getElementById('c'), g = c.getContext('2d'), cap = document.getElementById('cap');
+cap.querySelector('b').textContent = NAME ? NAME + ' ❤️' : '❤️';
+const CW = 7, CH = 9;
+let W, H, start = performance.now();
+function resize(){
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth || innerWidth; H = c.clientHeight || innerHeight;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize', resize); resize();
+if (window.ResizeObserver) new ResizeObserver(resize).observe(c);
+
+const rnd = Math.random;
+const snow = Array.from({length:110}, () => [rnd(), rnd(), .3+rnd()]);
+let booms = [], nextBoom = 1.5;
+const LIGHTS = ['#ff4d6d','#ffd166','#4cc9f0','#ff9f1c','#c77dff'];
+function boom(x,y,t){ booms.push({x,y,t,color:LIGHTS[rnd()*LIGHTS.length|0]}); }
+c.onpointerdown = e => boom(e.clientX, e.clientY, (performance.now()-start)/1000);  // тап = салют
+
+function frame(now){
+  const t = (now-start)/1000;
+  g.fillStyle = '#020617'; g.fillRect(0,0,W,H);
+  g.font = `bold ${CH+1}px monospace`; g.textBaseline = 'top'; g.textAlign = 'left';
+
+  // салют
+  if (t > nextBoom){ boom(W*(.15+rnd()*.7), H*(.08+rnd()*.2), t); nextBoom = t+1.2+rnd(); }
+  booms = booms.filter(b => t-b.t < 1.8);
+  for (const b of booms){
+    const a = t-b.t;
+    g.fillStyle = b.color; g.globalAlpha = Math.max(0, 1-a/1.8);
+    for (let i=0;i<40;i++){
+      const an = i*Math.PI/20, r = (i%2 ? 55 : 90)*(1-Math.exp(-3*a));
+      g.fillText('*', b.x+Math.cos(an)*r, b.y+Math.sin(an)*r + a*a*18);
+    }
+  }
+  g.globalAlpha = 1;
+
+  // ёлка растёт снизу вверх
+  const height = Math.min(H*.52, W*1.3), top = H*.16;
+  const rows = height/CH|0, shown = Math.min(1, t/4)*rows;
+  for (let r=rows-1; r>=rows-shown; r--){
+    const u = r/rows, tier = (u*5)%1;
+    const half = (W*.43)*u*(.62+.38*tier) + CW;
+    const n = half/CW|0;
+    for (let i=-n;i<=n;i++){
+      const x = W/2 + i*CW - CW/2, y = top + r*CH;
+      const side = Math.abs(i)/(n+1);
+      const garland = Math.abs(((r + i*.35 + 100) % 8) - 4) < .6 && (i+r)%2 === 0;
+      if (garland){
+        g.fillStyle = LIGHTS[((i+r*3 + (t*3|0)) % 5 + 5) % 5];
+        g.fillText('●', x, y);
+      } else {
+        g.fillStyle = `hsl(145,70%,${18 + tier*26 - side*8 + (i<0?6:0)}%)`;
+        g.fillText(TEXT[(i+n + r*3) % TEXT.length], x, y);
+      }
+    }
+  }
+  // ствол
+  if (t > .2){
+    g.fillStyle = '#9a6234';
+    for (let r=0;r<5;r++) for (let i=-3;i<=3;i++) g.fillText('#', W/2+i*CW-CW/2, top+(rows+r)*CH);
+  }
+  // звезда
+  if (t > 4){
+    g.font = `${34+Math.sin(t*4)*3}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = '#ffd166'; g.shadowBlur = 24; g.fillStyle = '#ffd166';
+    g.fillText('★', W/2, top); g.shadowBlur = 0;
+  }
+  // снег
+  g.fillStyle = '#e0f2fe';
+  for (const [x,y,s] of snow){
+    g.globalAlpha = .25+s*.4;
+    g.beginPath();
+    g.arc(x*W + Math.sin(t*s+y*9)*12, (y*H + t*s*35) % H, s*1.8, 0, 7);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  cap.style.opacity = Math.max(0, Math.min(1, (t-2)/2));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
