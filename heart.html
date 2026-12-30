@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>Сердце из звёзд</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#03010a;overflow:hidden;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+#cap{
+  position:fixed;left:0;right:0;
+  bottom:calc(env(safe-area-inset-bottom,0px) + 38px);
+  padding:0 22px;text-align:center;pointer-events:none;
+  opacity:0;overflow-wrap:anywhere;
+}
+#cap .t1{display:block;font:500 14px/1.2 Georgia,serif;letter-spacing:6px;color:#c9a0d4;text-transform:uppercase;opacity:.7}
+#cap .t2{
+  display:block;margin-top:10px;font:700 40px/1.15 Georgia,serif;
+  background:linear-gradient(105deg,#ffe8c8 0%,#ff9ec8 30%,#c9a8ff 65%,#9ee8ff 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 6px 30px rgba(255,120,200,.45));
+}
+#cap .t3{display:block;margin-top:12px;font:italic 400 14px Georgia,serif;color:#a88bb8;opacity:.75}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap">
+  <span class="t1">это сердце —</span>
+  <span class="t2"></span>
+  <span class="t3">✦ собрано из звёзд и света ✦</span>
+</div>
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+try{ tg?.setHeaderColor?.('#03010a'); tg?.setBackgroundColor?.('#03010a'); }catch(e){}
+tg?.disableVerticalSwipes?.();
+
+function getName(){
+  const q = new URLSearchParams(location.search);
+  const p = tg?.initDataUnsafe?.start_param || q.get('tgWebAppStartParam');
+  if(p) try{
+    const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+  }catch(e){}
+  return q.get('name') || '';
+}
+const NAME = getName().trim();
+const TEXT = [..."для♥тебя♥" + (NAME ? NAME + "♥" : "")];
+const cap = document.getElementById('cap');
+cap.querySelector('.t2').textContent = (NAME || 'тебя') + ' ❤️';
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+let W, H, dpr;
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2.5);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+const TAU = Math.PI * 2;
+const mix = (a,b,t) => a + (b - a) * t;
+const clamp = t => Math.max(0, Math.min(1, t));
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const easeOut = t => 1 - Math.pow(1 - clamp(t), 2.8);
+const back = t => { t = clamp(t) - 1; return 1 + t * t * (2.5 * t + 1.5); };
+
+/* ── heart parametric ── */
+function heartPoint(u, scale){
+  // classic heart curve, u in [0, TAU)
+  const x = 16 * Math.pow(Math.sin(u), 3);
+  const y = 13 * Math.cos(u) - 5 * Math.cos(2*u) - 2 * Math.cos(3*u) - Math.cos(4*u);
+  return [x * scale * .055, -y * scale * .055];
+}
+
+/* ── particles that form the heart ── */
+const N = 280;
+const particles = Array.from({length: N}, (_, i) => {
+  const u = (i / N) * TAU + (Math.random() - .5) * .08;
+  const [hx, hy] = heartPoint(u, 1);
+  const layer = Math.random(); // depth layers
+  return {
+    u, hx, hy,
+    layer,
+    delay: Math.random() * 1.8 + layer * .6,
+    fly: [(Math.random()-.5)*1.6, (Math.random()-.3)*1.4],
+    size: .6 + Math.random() * 1.4 + (i % 7 === 0 ? 1.2 : 0),
+    phase: Math.random() * TAU,
+    ch: TEXT[i % TEXT.length],
+    isLetter: i % 3 !== 0
+  };
+});
+
+/* ── ambient stars ── */
+const stars = Array.from({length: 90}, () => ({
+  x: Math.random(), y: Math.random(),
+  r: .4 + Math.random() * 1.6,
+  a: .15 + Math.random() * .7,
+  tw: Math.random() * TAU,
+  speed: .4 + Math.random() * 1.2
+}));
+
+/* ── shooting stars ── */
+const shoots = [];
+function addShoot(){
+  shoots.push({
+    x: Math.random() * .7 + .1,
+    y: Math.random() * .35,
+    len: 40 + Math.random() * 80,
+    speed: 1.8 + Math.random() * 2.2,
+    life: 0,
+    max: .7 + Math.random() * .5,
+    angle: .35 + Math.random() * .4
+  });
+}
+
+/* ── interaction ── */
+let start = performance.now(), turn = 0, pitch = .15, drag = null, moved = 0;
+c.style.touchAction = 'none';
+c.onpointerdown = e => { drag = [e.clientX, e.clientY]; moved = 0; c.setPointerCapture?.(e.pointerId); };
+c.onpointermove = e => {
+  if(!drag) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+  turn += dx * .006;
+  pitch = Math.max(-.2, Math.min(.55, pitch + dy * .0035));
+  moved += Math.abs(dx) + Math.abs(dy);
+  drag = [e.clientX, e.clientY];
+};
+c.onpointerup = () => {
+  if(moved < 8){ start = performance.now(); tg?.HapticFeedback?.impactOccurred?.('light'); }
+  drag = null;
+};
+c.onpointercancel = () => drag = null;
+
+function frame(now){
+  const t = (now - start) / 1000;
+
+  // deep space background
+  const bg = g.createRadialGradient(W*.5, H*.42, 0, W*.5, H*.4, Math.max(W,H)*.82);
+  bg.addColorStop(0, '#1a0a2e');
+  bg.addColorStop(.4, '#0c0518');
+  bg.addColorStop(1, '#03010a');
+  g.fillStyle = bg; g.fillRect(0,0,W,H);
+
+  // soft aurora glows
+  for(const [fx,fy,rad,col,a0] of [
+    [.28,.28,.48,'180,80,255',.07],
+    [.72,.32,.42,'255,90,160',.06],
+    [.5,.65,.55,'90,160,255',.05]
+  ]){
+    const pulse = .5 + .5 * Math.sin(t * .28 + fx * 6);
+    const rg = g.createRadialGradient(W*fx, H*fy, 0, W*fx, H*fy, Math.max(W,H)*rad);
+    rg.addColorStop(0, `rgba(${col},${a0*pulse})`);
+    rg.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = rg; g.fillRect(0,0,W,H);
+  }
+
+  // ambient stars
+  for(const s of stars){
+    const tw = .4 + .6 * Math.pow((Math.sin(t * s.speed + s.tw) + 1)/2, 2);
+    g.globalAlpha = s.a * tw;
+    g.fillStyle = '#e8d4ff';
+    g.beginPath(); g.arc(s.x*W, s.y*H, s.r * tw, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // occasional shooting star
+  if(Math.random() < .012 && shoots.length < 3) addShoot();
+  for(let i = shoots.length-1; i >= 0; i--){
+    const s = shoots[i];
+    s.life += 1/60;
+    if(s.life > s.max){ shoots.splice(i,1); continue; }
+    const p = s.life / s.max;
+    const x = (s.x + Math.cos(s.angle) * p * .55) * W;
+    const y = (s.y + Math.sin(s.angle) * p * .7) * H;
+    const a = (p < .2 ? p/.2 : 1 - (p-.2)/.8);
+    g.globalAlpha = a * .85;
+    const grad = g.createLinearGradient(x, y, x - Math.cos(s.angle)*s.len, y - Math.sin(s.angle)*s.len);
+    grad.addColorStop(0, '#fff');
+    grad.addColorStop(.3, '#ffc8e8');
+    grad.addColorStop(1, 'transparent');
+    g.strokeStyle = grad;
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x - Math.cos(s.angle)*s.len, y - Math.sin(s.angle)*s.len);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+
+  // heart particles
+  const cx = W / 2, cy = H * .4;
+  const baseScale = Math.min(W, H) * .38;
+  const form = ease((t - .4) / 2.8);
+  const breathe = 1 + Math.sin(t * 1.3) * .035 * form;
+  const scale = baseScale * breathe * mix(.7, 1, form);
+
+  // subtle rotation from interaction
+  const yaw = turn + Math.sin(t * .35) * .12;
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `bold ${Math.max(7, baseScale * .038)}px monospace`;
+
+  // sort by layer for depth
+  const sorted = [...particles].sort((a,b) => a.layer - b.layer);
+
+  for(const p of sorted){
+    const e = ease((t - p.delay) / 1.6);
+    if(e <= 0) continue;
+
+    const [hx, hy] = heartPoint(p.u + t * .04, 1); // slow rotation of shape
+    let px = hx * scale;
+    let py = hy * scale;
+
+    // 3d-ish tilt
+    const z = (hy * .15 + p.layer * .4) * scale * .01;
+    px = px * cosY - z * sinY;
+
+    // fly-in from random positions
+    const flyX = p.fly[0] * W * (1 - e);
+    const flyY = p.fly[1] * H * (1 - e);
+    const x = cx + px + flyX;
+    const y = cy + py + flyY;
+
+    // color: warm pink → soft lilac by layer
+    const lit = .55 + .45 * Math.sin(p.phase + t * 1.8);
+    const r = mix(255, 200, p.layer) | 0;
+    const g_ = mix(120, 160, p.layer) | 0;
+    const b = mix(180, 255, p.layer) | 0;
+
+    g.globalAlpha = Math.min(1, e * 1.8) * (.55 + .45 * lit);
+
+    if(p.isLetter && e > .35){
+      g.fillStyle = `rgb(${r},${g_},${b})`;
+      g.fillText(p.ch, x, y);
+    } else {
+      // star / spark
+      g.fillStyle = `rgb(${Math.min(255,r+30)},${Math.min(255,g_+40)},${Math.min(255,b+20)})`;
+      g.beginPath();
+      g.arc(x, y, p.size * (0.7 + 0.3 * lit), 0, TAU);
+      g.fill();
+
+      // soft glow for larger ones
+      if(p.size > 1.4){
+        g.globalAlpha *= .35;
+        g.beginPath();
+        g.arc(x, y, p.size * 2.8, 0, TAU);
+        g.fill();
+      }
+    }
+  }
+  g.globalAlpha = 1;
+
+  // soft vignette
+  const vg = g.createRadialGradient(W/2, H/2, Math.min(W,H)*.22, W/2, H/2, Math.max(W,H)*.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(3,1,10,.55)');
+  g.fillStyle = vg; g.fillRect(0,0,W,H);
+
+  // caption
+  const k = easeOut((t - 3.6) / 1.6);
+  cap.style.opacity = k;
+  cap.style.transform = `translateY(${(1-k)*22}px)`;
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
