@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>С Новым годом!</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#040b1e;overflow:hidden;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+try{ tg?.setHeaderColor?.('#040b1e'); tg?.setBackgroundColor?.('#040b1e'); }catch(e){}
+tg?.disableVerticalSwipes?.();
+
+/* имя: только из Telegram (start_param), для теста — ?name=... */
+function getName(){
+  const q = new URLSearchParams(location.search);
+  const p = tg?.initDataUnsafe?.start_param || q.get('tgWebAppStartParam');
+  if(p) try{
+    const bin = atob(p.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+  }catch(e){}
+  return q.get('name') || '';
+}
+const NAME = getName().trim();
+
+/* ── utils ── */
+const TAU = Math.PI * 2;
+const mix = (a,b,t) => a + (b - a) * t;
+const clamp = t => Math.max(0, Math.min(1, t));
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const back = t => { t = clamp(t) - 1; return 1 + t * t * (2.6 * t + 1.6); };
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+let W, H, dpr;
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2.5);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+function rr(x, y, w, h, r){
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+/* ── снег ── */
+const flakes = Array.from({ length: 140 }, () => ({
+  x: Math.random(), y: Math.random(),
+  r: .7 + Math.random() * 2.4, sp: .028 + Math.random() * .075,
+  ph: Math.random() * TAU, sway: 12 + Math.random() * 30, a: .25 + Math.random() * .7
+}));
+
+/* ── конфетти ── */
+const CONF = ['#ff4d6d','#ffd166','#7ce7c4','#9d7bff','#ff8fd0','#6ec6ff','#fff3b0','#ff9f45','#ffffff'];
+const confetti = [];
+function burst(x, y, n, spd){
+  for(let i = 0; i < n; i++){
+    const a = Math.random() * TAU, v = spd * (.3 + Math.random() * .9);
+    confetti.push({
+      x, y,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v - spd * .5,
+      rot: Math.random() * TAU, vr: (Math.random() - .5) * 9,
+      w: 4 + Math.random() * 8, h: 3 + Math.random() * 6,
+      col: CONF[Math.random() * CONF.length | 0],
+      life: 0, max: 2.6 + Math.random() * 2.2,
+      round: Math.random() < .3
+    });
+  }
+}
+
+/* ── подарок ── */
+function drawGift(cx, cy, s, t, lidT, boxA){
+  const sway = Math.sin(t * 1.5) * .028;
+  const float = Math.sin(t * 1.9) * s * .045;
+
+  // мягкое свечение / тень под подарком
+  const sh = g.createRadialGradient(cx, cy + s * 1.5, 0, cx, cy + s * 1.5, s * 1.9);
+  sh.addColorStop(0, `rgba(110,180,255,${.16 * boxA})`);
+  sh.addColorStop(1, 'rgba(110,180,255,0)');
+  g.fillStyle = sh;
+  g.fillRect(cx - s * 2, cy, s * 4, s * 3);
+
+  g.save();
+  g.translate(cx, cy + float);
+  g.rotate(sway);
+  g.globalAlpha = boxA;
+
+  // коробка
+  const box = g.createLinearGradient(-s, -s, s, s * 1.4);
+  box.addColorStop(0, '#e8214f'); box.addColorStop(.45, '#b3123c'); box.addColorStop(1, '#6f0826');
+  g.fillStyle = box;
+  rr(-s, -s * .18, s * 2, s * 1.5, s * .12); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.10)';
+  rr(-s * .88, -s * .08, s * .48, s * 1.28, s * .08); g.fill();
+
+  // золотые ленты
+  const gold = g.createLinearGradient(-s * .2, 0, s * .2, 0);
+  gold.addColorStop(0, '#a9761a'); gold.addColorStop(.5, '#ffe08a'); gold.addColorStop(1, '#c9971c');
+  g.fillStyle = gold;
+  g.fillRect(-s * .17, -s * .18, s * .34, s * 1.5);
+  g.fillRect(-s, s * .35, s * 2, s * .2);
+  g.restore();
+
+  // крышка: подпрыгивает и улетает вверх
+  const lidK = lidT < 0 ? 0 : clamp(lidT / 1.15);
+  const jump = lidT < 0 ? 0 : back(clamp(lidT / .55)) * s * .55 + Math.pow(lidK, 2) * s * 3.2;
+  const lidA = lidT < 0 ? 1 : 1 - ease((lidT - .55) / .8);
+  if(lidA > .01){
+    g.save();
+    g.translate(cx, cy + float - s * .34 - jump);
+    g.rotate(sway + (lidT < 0 ? 0 : lidK * 1.6));
+    g.globalAlpha = boxA * lidA;
+    const lidG = g.createLinearGradient(-s, -s, s, s);
+    lidG.addColorStop(0, '#f2295c'); lidG.addColorStop(.5, '#c2164a'); lidG.addColorStop(1, '#8c0c30');
+    g.fillStyle = lidG;
+    rr(-s * 1.14, -s * .3, s * 2.28, s * .52, s * .1); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.13)';
+    rr(-s * 1.04, -s * .22, s * .7, s * .3, s * .07); g.fill();
+    g.fillStyle = gold;
+    g.fillRect(-s * .18, -s * .3, s * .36, s * .52);
+    // бант: две петли, узел и хвостики
+    for(const side of [-1, 1]){
+      const lg = g.createLinearGradient(0, -s * .3, side * s * .8, s * .2);
+      lg.addColorStop(0, '#ffe9a8'); lg.addColorStop(1, '#c08b18');
+      g.fillStyle = lg;
+      g.save();
+      g.translate(side * s * .34, -s * .52);
+      g.rotate(side * .38);
+      g.beginPath(); g.ellipse(0, 0, s * .42, s * .22, 0, 0, TAU); g.fill();
+      g.restore();
+      g.beginPath();
+      g.moveTo(side * s * .12, -s * .38);
+      g.quadraticCurveTo(side * s * .55, -s * .1, side * s * .78, -s * .42);
+      g.quadraticCurveTo(side * s * .42, -s * .3, side * s * .1, -s * .26);
+      g.closePath(); g.fill();
+    }
+    const knot = g.createRadialGradient(0, -s * .5, 0, 0, -s * .5, s * .22);
+    knot.addColorStop(0, '#fff2c4'); knot.addColorStop(1, '#c9971c');
+    g.fillStyle = knot;
+    g.beginPath(); g.arc(0, -s * .5, s * .19, 0, TAU); g.fill();
+    g.restore();
+  }
+  g.globalAlpha = 1;
+}
+
+/* ── ёлка ── */
+function drawTree(cx, cy, s, grow, t){
+  if(grow <= 0) return;
+  // ствол
+  const trunk = g.createLinearGradient(cx - s * .1, 0, cx + s * .1, 0);
+  trunk.addColorStop(0, '#4a2c12'); trunk.addColorStop(.5, '#8a5a28'); trunk.addColorStop(1, '#3c2210');
+  g.fillStyle = trunk;
+  const tk = ease(grow * 3);
+  rr(cx - s * .11, cy + s * .82, s * .22, s * .5 * tk, s * .05); g.fill();
+
+  const tiers = 5;
+  for(let i = tiers - 1; i >= 0; i--){
+    const a = ease((grow - (tiers - 1 - i) * .1) / .5);
+    if(a <= 0) continue;
+    const top = cy - s * 1.12 + i * s * .38;
+    const bot = top + s * .56;
+    const half = s * (.26 + i * .175) * a;
+
+    const gr = g.createLinearGradient(cx - half, top, cx + half, bot);
+    gr.addColorStop(0, '#0b4b2e');
+    gr.addColorStop(.4, '#1c8a4e');
+    gr.addColorStop(.72, '#31bc6d');
+    gr.addColorStop(1, '#0a3d26');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(cx, top);
+    g.quadraticCurveTo(cx + half * .72, top + (bot - top) * .48, cx + half, bot);
+    g.quadraticCurveTo(cx + half * .5, bot + s * .07, cx, bot + s * .05);
+    g.quadraticCurveTo(cx - half * .5, bot + s * .07, cx - half, bot);
+    g.quadraticCurveTo(cx - half * .72, top + (bot - top) * .48, cx, top);
+    g.closePath(); g.fill();
+
+    // снежные шапки на ветвях
+    g.fillStyle = 'rgba(232,244,255,.85)';
+    for(const side of [-1, 1]){
+      g.beginPath();
+      g.ellipse(cx + side * half * .74, bot - s * .045, half * .3, s * .05 * a, side * .22, 0, TAU);
+      g.fill();
+    }
+  }
+
+  // гирлянда — мерцающие огоньки змейкой
+  const bulbs = 34;
+  g.globalCompositeOperation = 'lighter';
+  for(let k = 0; k < bulbs; k++){
+    const u = k / (bulbs - 1);
+    const yy = cy + s * 1.02 - u * s * 2.02;
+    const ww = s * (1.02 - u * .82) * (.78 + .22 * Math.sin(u * 8.5));
+    const x = cx + Math.sin(u * 11 + t * 1.15) * ww;
+    const pulse = .35 + .65 * Math.pow((Math.sin(t * 2.4 + k * .9) + 1) / 2, 2);
+    const hue = (k * 47) % 360;
+    const rg = g.createRadialGradient(x, yy, 0, x, yy, s * .085);
+    rg.addColorStop(0, `hsla(${hue},95%,72%,${.95 * pulse})`);
+    rg.addColorStop(.35, `hsla(${hue},95%,60%,${.4 * pulse})`);
+    rg.addColorStop(1, `hsla(${hue},95%,55%,0)`);
+    g.fillStyle = rg;
+    g.beginPath(); g.arc(x, yy, s * .085, 0, TAU); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+
+  // звезда
+  const st = ease((grow - .78) / .35);
+  if(st > 0){
+    const sy = cy - s * 1.24, R = s * .3 * back(st);
+    const glow = g.createRadialGradient(cx, sy, 0, cx, sy, R * 3);
+    glow.addColorStop(0, 'rgba(255,222,120,.55)');
+    glow.addColorStop(1, 'rgba(255,222,120,0)');
+    g.fillStyle = glow;
+    g.fillRect(cx - R * 3, sy - R * 3, R * 6, R * 6);
+    g.save();
+    g.translate(cx, sy); g.rotate(Math.sin(t * .8) * .12);
+    const sg = g.createLinearGradient(0, -R, 0, R);
+    sg.addColorStop(0, '#fff7d6'); sg.addColorStop(.5, '#ffd35e'); sg.addColorStop(1, '#e8a417');
+    g.fillStyle = sg;
+    g.beginPath();
+    for(let i = 0; i < 10; i++){
+      const ang = -Math.PI / 2 + i * Math.PI / 5;
+      const rad = i % 2 ? R * .44 : R;
+      g.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+    }
+    g.closePath(); g.fill();
+    g.restore();
+  }
+}
+
+/* ── цветок ── */
+function drawFlower(x, y, s, c1, c2, bloom, rot, t, petals = 6){
+  if(bloom <= .01) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(rot + Math.sin(t * .8 + x) * .05);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, s * 1.35 * bloom);
+  glow.addColorStop(0, 'rgba(255,150,190,.16)');
+  glow.addColorStop(1, 'rgba(255,150,190,0)');
+  g.fillStyle = glow;
+  g.fillRect(-s * 1.4, -s * 1.4, s * 2.8, s * 2.8);
+  for(let i = 0; i < petals; i++){
+    g.save();
+    g.rotate(i / petals * TAU);
+    const L = s * back(bloom) * (.86 + .14 * Math.sin(i * 2.1));
+    const pg = g.createLinearGradient(0, 0, L, 0);
+    pg.addColorStop(0, c1); pg.addColorStop(.6, c2); pg.addColorStop(1, c1);
+    g.fillStyle = pg;
+    g.beginPath();
+    g.ellipse(L * .52, 0, L * .52, L * .3 * (.7 + .3 * bloom), 0, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(255,255,255,.18)';
+    g.beginPath();
+    g.ellipse(L * .45, -L * .08, L * .3, L * .1, 0, 0, TAU);
+    g.fill();
+    g.restore();
+  }
+  const core = g.createRadialGradient(0, 0, 0, 0, 0, s * .34 * bloom);
+  core.addColorStop(0, '#fff6c9'); core.addColorStop(.55, '#ffd257'); core.addColorStop(1, '#c98d12');
+  g.fillStyle = core;
+  g.beginPath(); g.arc(0, 0, s * .32 * bloom, 0, TAU); g.fill();
+  g.restore();
+}
+
+/* ── жесты: тап = открыть подарок / повторить ── */
+let t0 = performance.now() / 1000;
+let oT = null;
+function tap(){
+  const now = performance.now() / 1000;
+  const s = Math.min(W * .27, H * .17);
+  oT = now;
+  confetti.length = 0;
+  burst(W / 2, H * .52 - s * .4, 110, 620);
+  burst(W / 2, H * .52 - s * .4, 50, 380);
+  tg?.HapticFeedback?.impactOccurred?.('medium');
+}
+c.style.touchAction = 'none';
+c.onpointerdown = e => { e.preventDefault(); tap(); };
+
+/* ── кадр ── */
+function frame(nowMs){
+  const now = nowMs / 1000;
+  const t = now - t0;
+  const tt = oT === null ? -1 : now - oT;
+  const dt = 1 / 60;
+
+  // фон: зимняя ночь
+  const bg = g.createRadialGradient(W * .5, H * .32, 0, W * .5, H * .35, Math.max(W, H) * .85);
+  bg.addColorStop(0, '#12315e');
+  bg.addColorStop(.42, '#0a1c40');
+  bg.addColorStop(1, '#040b1e');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  for(const [fx, fy, rad, col, a0] of [
+    [.22, .22, .4, '120,190,255', .1],
+    [.8, .3, .38, '180,120,255', .08],
+    [.5, .82, .55, '255,170,120', .05]
+  ]){
+    const pulse = .55 + .45 * Math.sin(t * .35 + fx * 8);
+    const rg = g.createRadialGradient(W * fx, H * fy, 0, W * fx, H * fy, Math.max(W, H) * rad);
+    rg.addColorStop(0, `rgba(${col},${a0 * pulse})`);
+    rg.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+
+  const cx = W / 2;
+  const s = Math.min(W * .27, H * .17);
+
+  /* ёлка и цветы появляются после нажатия */
+  if(tt >= 0){
+    const grow = ease((tt - .18) / 1.7);
+    drawTree(cx, H * .47, s * 1.02, grow, t);
+
+    const bloom = ease((tt - .85) / 1.3);
+    drawFlower(cx - s * 1.28, H * .47 + s * 1.02, s * .5, '#c2143c', '#ff7fa6', bloom, -.35, t);
+    drawFlower(cx + s * 1.3, H * .47 + s * 1.05, s * .47, '#b3266e', '#ff9ed2', bloom, .5, t);
+    drawFlower(cx - s * .72, H * .47 + s * 1.42, s * .36, '#7a2ea8', '#cfa6ff', bloom, .2, t);
+    drawFlower(cx + s * .82, H * .47 + s * 1.45, s * .38, '#d97a12', '#ffd98a', bloom, -.6, t);
+    drawFlower(cx, H * .47 + s * 1.6, s * .3, '#16663c', '#8fe0a8', bloom, .1, t, 5);
+  }
+
+  /* подарок */
+  const boxA = tt < 0 ? 1 : 1 - ease((tt - .5) / .8);
+  if(boxA > .01) drawGift(cx, H * .52, s, t, tt < 0 ? -1 : tt, boxA);
+
+  /* подсказка до нажатия */
+  if(tt < 0){
+    const pulse = .55 + .45 * Math.sin(t * 2.6);
+    g.globalAlpha = .55 + .45 * pulse;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `italic 600 ${Math.max(15, s * .17)}px Georgia, serif`;
+    g.fillStyle = '#cfe6ff';
+    g.shadowColor = 'rgba(120,190,255,.8)'; g.shadowBlur = 18;
+    g.fillText('нажми на подарок 🎁', cx, H * .52 + s * 1.95);
+    g.shadowBlur = 0;
+    g.globalAlpha = 1;
+  }
+
+  /* конфетти */
+  for(let i = confetti.length - 1; i >= 0; i--){
+    const p = confetti[i];
+    p.life += dt;
+    if(p.life > p.max){ confetti.splice(i, 1); continue; }
+    p.vy += 560 * dt;
+    p.vx *= .988; p.vy *= .994;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.rot += p.vr * dt;
+    const a = 1 - ease((p.life - (p.max - 1)) / 1);
+    g.globalAlpha = clamp(a);
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(p.rot);
+    g.fillStyle = p.col;
+    if(p.round){
+      g.beginPath(); g.arc(0, 0, p.w * .35, 0, TAU); g.fill();
+    }else{
+      const squash = .35 + .65 * Math.abs(Math.cos(p.rot * 1.3));
+      g.fillRect(-p.w / 2, -p.h * squash / 2, p.w, p.h * squash);
+    }
+    g.restore();
+  }
+  g.globalAlpha = 1;
+
+  /* поздравление */
+  if(tt >= 0){
+    const k = ease((tt - 1.35) / 1.5);
+    if(k > 0){
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const yBase = H * .815;
+      g.globalAlpha = k;
+
+      g.font = `italic 500 ${Math.max(14, s * .185)}px Georgia, serif`;
+      g.fillStyle = '#bfe0ff';
+      if(NAME) g.fillText('с Новым годом,', cx, yBase - s * .42 - (1 - k) * 26);
+
+      const big = Math.max(30, s * .52);
+      g.font = `700 ${big}px Georgia, serif`;
+      const tg2 = g.createLinearGradient(cx - big * 2, yBase, cx + big * 2, yBase);
+      tg2.addColorStop(0, '#ffe6a8'); tg2.addColorStop(.3, '#ff9ec8');
+      tg2.addColorStop(.62, '#b9a6ff'); tg2.addColorStop(1, '#9ee8ff');
+      g.fillStyle = tg2;
+      g.shadowColor = 'rgba(255,150,200,.55)'; g.shadowBlur = 26;
+      const title = NAME ? NAME + '!' : 'с Новым годом!';
+      g.fillText(title, cx, yBase + (NAME ? (1 - k) * 34 : 0));
+      g.shadowBlur = 0;
+
+      g.font = `italic 400 ${Math.max(12, s * .15)}px Georgia, serif`;
+      g.fillStyle = '#9fc4e8';
+      g.fillText('счастья, любви и маленьких чудес ✨', cx, yBase + s * .52 + (1 - k) * 50);
+
+      // искорки вокруг имени
+      g.globalCompositeOperation = 'lighter';
+      for(let i = 0; i < 14; i++){
+        const a = i / 14 * TAU + t * .25;
+        const R = big * (1.7 + .22 * Math.sin(t * 1.6 + i));
+        const x = cx + Math.cos(a) * R * 1.55, y = yBase + Math.sin(a) * R * .48;
+        const tw = .35 + .65 * Math.pow((Math.sin(t * 2.2 + i * 1.7) + 1) / 2, 2);
+        g.globalAlpha = k * tw * .85;
+        g.fillStyle = '#fff2c8';
+        g.beginPath(); g.arc(x, y, 1.6 + tw * 1.8, 0, TAU); g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+    }
+  }
+
+  /* снег поверх всего */
+  for(const f of flakes){
+    const y = (((f.y + t * f.sp) % 1) + 1) % 1 * H;
+    const x = f.x * W + Math.sin(t * .55 + f.ph) * f.sway;
+    g.globalAlpha = f.a * .9;
+    g.fillStyle = '#eaf4ff';
+    g.beginPath(); g.arc(x, y, f.r, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // виньетка
+  const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.max(W, H) * .72);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(2,6,18,.55)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
